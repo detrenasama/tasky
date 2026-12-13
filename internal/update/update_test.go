@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/detrenasama/tasky/indicators/noctalia"
 )
 
 func TestCompare(t *testing.T) {
@@ -125,6 +127,44 @@ func makeTarMulti(t *testing.T, files map[string][]byte) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// TestUpdateNoctaliaPlugin проверяет, что обновление перезаписывает файлы
+// уже установленного плагина из встроенных копий и не трогает отсутствующий.
+func TestUpdateNoctaliaPlugin(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", tmp)
+	dir := noctaliaPluginDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(dir, "widget.luau")
+	if err := os.WriteFile(stale, []byte("OLD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := updateNoctaliaPlugin(); err != nil {
+		t.Fatalf("updateNoctaliaPlugin: %v", err)
+	}
+	for _, name := range []string{"plugin.toml", "widget.luau", "service.luau", "panel.luau", "common.luau"} {
+		want, err := noctalia.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("%s не записан: %v", name, err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s = %q, want встроенную копию", name, got)
+		}
+	}
+
+	// Нет каталога плагина — обновление должно быть no-op.
+	t.Setenv("XDG_DATA_HOME", filepath.Join(tmp, "empty"))
+	if err := updateNoctaliaPlugin(); err != nil {
+		t.Fatalf("updateNoctaliaPlugin без плагина: %v", err)
+	}
 }
 
 func TestExtractFile(t *testing.T) {

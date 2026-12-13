@@ -216,3 +216,24 @@
   `README` (запуск коллегой: `tasky` + браузер :9110), Vite proxy `/api`.
 - [x] **W5. Тесты и качество** — `internal/web` через `httptest`+временная БД,
   `just check` добавляет `npm run lint`/`tsc`.
+
+## Этап 19. Индикатор в Noctalia Shell — [x] завершён
+
+Аналог GNOME-расширения для Noctalia: бар-виджет показывает «время за сегодня» и
+название запущенной подзадачи (до 16 символов), клик открывает меню с деталями,
+запуском/остановкой сервера и ссылкой на веб-интерфейс. Левый клик привязан к
+открытию меню дефолтом манифеста (`[widget.actions] left = "panel-toggle
+detrenasama/tasky:menu"`), вручную настраивать не нужно. Индикатор всегда виден;
+без сервера показывает «—». Данные — HTTP `GET /status` (тот же JSON, что у
+`tasky status`); фоновый `[[service]]` опрашивает раз в секунду и публикует
+результат через `noctalia.state`, виджет и панель только читают состояние.
+
+Реализация: `indicators/noctalia/` (`plugin.toml` с entry `widget`/`service`/
+`panel`, `common.luau`, `widget.luau`, `service.luau`, `panel.luau`, `embed.go`,
+`install.sh`, `uninstall.sh`, `README.md`). Установка — копирование в
+`$XDG_DATA_HOME/noctalia/plugins/tasky/` с последующим
+`noctalia msg plugins enable detrenasama/tasky`; виджет добавляется в панель
+через Settings → Bar → Bar Widgets. Сервер, запущенный плагином, отслеживается
+по PID-файлу в `pluginDataDir`, поэтому остановка не задевает внешний сервер.
+`internal/update/update.go` обновляет установленный плагин из `embed.FS` вместе
+с GNOME-расширением; тест — `internal/update/update_test.go`.

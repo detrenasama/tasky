@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/detrenasama/tasky/indicators/gnome"
+	"github.com/detrenasama/tasky/indicators/noctalia"
 )
 
 // Repo — GitHub-репозиторий релизов.
@@ -301,8 +303,8 @@ func upgradeToContext(ctx context.Context, current, exePath string, rep Reporter
 
 // updateIndicator обновляет системный индикатор после замены бинарника.
 // Windows: всегда извлекает tasky-indicator.exe из того же релиза рядом с
-// бинарником. Linux: если обнаружен GNOME и расширение уже установлено —
-// перезаписывает его файлы (и пытается включить) из встроенной копии.
+// бинарником. Linux: если расширение GNOME / плагин Noctalia уже установлены —
+// перезаписывает их файлы из встроенных копий (GNOME ещё и включает расширение).
 // Успешное обновление не шлёт отдельных уведомлений (чтобы не дублировать
 // шаг установки бинарника); ошибки возвращаются вызывающему.
 func updateIndicator(tarPath, exePath string) error {
@@ -324,27 +326,75 @@ func updateIndicator(tarPath, exePath string) error {
 		}
 		return nil
 	case "linux":
-		if !gnomeInstalled() {
-			return nil
+		// Индикаторы обновляются независимо: GNOME может быть не установлен,
+		// а плагин Noctalia — наоборот. Ошибки одного не отменяют другой.
+		var errs []error
+		if err := updateGnomeExtension(); err != nil {
+			errs = append(errs, err)
 		}
-		extDir := gnomeExtDir()
-		if st, err := os.Stat(extDir); err != nil || !st.IsDir() {
-			return nil // расширение не установлено — не трогаем
+		if err := updateNoctaliaPlugin(); err != nil {
+			errs = append(errs, err)
 		}
-		for _, f := range []string{"extension.js", "metadata.json"} {
-			data, err := gnome.Files.ReadFile(f)
-			if err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(extDir, f), data, 0o644); err != nil {
-				return err
-			}
-		}
-		// Включение может потребовать перезаход в сессию — это не ошибка.
-		_ = exec.Command("gnome-extensions", "enable", "tasky-indicator@detrenasama").Run()
-		return nil
+		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// updateGnomeExtension перезаписывает установленное GNOME-расширение.
+func updateGnomeExtension() error {
+	if !gnomeInstalled() {
+		return nil
+	}
+	extDir := gnomeExtDir()
+	if st, err := os.Stat(extDir); err != nil || !st.IsDir() {
+		return nil // расширение не установлено — не трогаем
+	}
+	for _, f := range []string{"extension.js", "metadata.json"} {
+		data, err := gnome.Files.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(extDir, f), data, 0o644); err != nil {
+			return err
+		}
+	}
+	// Включение может потребовать перезаход в сессию — это не ошибка.
+	_ = exec.Command("gnome-extensions", "enable", "tasky-indicator@detrenasama").Run()
+	return nil
+}
+
+// updateNoctaliaPlugin перезаписывает установленный плагин Noctalia из
+// встроенных файлов. Luau-скрипты подхватываются hot-reload; если изменился
+// манифест, Noctalia применит его при следующей перезагрузке конфигурации.
+// Если плагин не установлен — ничего не делаем.
+func updateNoctaliaPlugin() error {
+	dir := noctaliaPluginDir()
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return nil
+	}
+	for _, f := range []string{"plugin.toml", "widget.luau", "service.luau", "panel.luau", "common.luau"} {
+		data, err := noctalia.Files.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, f), data, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// noctaliaPluginDir — каталог локально установленного плагина (drop-in source).
+func noctaliaPluginDir() string {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if dataHome == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			home = "."
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "noctalia", "plugins", "tasky")
 }
 
 // gnomeInstalled сообщает, что ОС — Linux с оболочкой GNOME.

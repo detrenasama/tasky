@@ -1,0 +1,38 @@
+# Индикатор Tasky для Noctalia: время за сегодня и запущенная подзадача.
+# Данные берутся из HTTP GET /status сервера `tasky serve` (тот же JSON, что
+# у команды `tasky status`). Опрос раз в секунду делает фоновый service,
+# виджет и панель получают результат через noctalia.state.
+
+id = "detrenasama/tasky"
+name = "Tasky Indicator"
+version = "1.0.0"
+plugin_api = 24
+author = "detrenasama"
+license = "MIT"
+icon = "clock"
+description = "Tasky indicator for the Noctalia bar: today's tracked time, the running subtask, and a menu to control the Tasky server."
+tags = ["productivity", "time-tracking"]
+dependencies = ["tasky"]
+
+[[widget]]
+id = "indicator"
+entry = "widget.luau"
+
+  # Дефолт: левый клик открывает меню. Пользователь может переопределить
+  # привязку в Settings → Bar → Widgets → Actions или в [widget.<name>.actions].
+  [widget.actions]
+  left = "panel-toggle detrenasama/tasky:menu"
+
+[[service]]
+id = "status"
+entry = "service.luau"
+
+# Меню открывается по клику по виджету рядом с ним (как в GNOME-расширении).
+[[panel]]
+id = "menu"
+entry = "panel.luau"
+width = 360
+height = 240
+placement = "attached"
+position = "auto"
+open_near_click = true
